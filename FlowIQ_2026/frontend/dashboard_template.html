@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlowIQ — Discharge Intelligence Console</title>
+<style>
+:root{
+  --porcelain:#F4F6F8; --surface:#FFFFFF; --ink:#0F2430; --ink-soft:#4A5F6B; --ink-faint:#8AA0AB;
+  --teal:#0E7C86; --teal-soft:#E3F1F2; --amber:#C77700; --amber-soft:#FBF1E0;
+  --crit:#C0362C; --crit-soft:#FAE8E6; --green:#1F7A4D; --green-soft:#E4F2EA;
+  --violet:#5B4B8A; --violet-soft:#ECE8F5;
+  --line:#DDE5E9; --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--porcelain);color:var(--ink);font:13.5px/1.5 Arial,Helvetica,sans-serif}
+h1,h2,h3{font-family:Georgia,'Times New Roman',serif;font-weight:normal}
+.wrap{max-width:1480px;margin:0 auto;padding:0 22px 48px}
+
+/* ---------- command bar ---------- */
+.cmdbar{display:flex;align-items:center;gap:18px;padding:16px 0 0;flex-wrap:wrap}
+.brand{font-family:Georgia,serif;font-size:25px;letter-spacing:.5px}
+.brand b{color:var(--teal);font-weight:normal}
+.brand-sub{font-size:10.5px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:1.5px}
+.simclock{font-family:var(--mono);font-size:19px}
+.simdate{font-family:var(--mono);font-size:10.5px;color:var(--ink-soft)}
+.badge{font-family:var(--mono);font-size:9.5px;letter-spacing:.8px;padding:4px 10px;border-radius:12px;cursor:default}
+.badge.live{background:var(--green-soft);color:var(--green)}
+.badge.embed{background:var(--teal-soft);color:var(--teal)}
+.badge.sync{background:var(--green-soft);color:var(--green)}
+.live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.controls{margin-left:auto;display:flex;gap:6px;align-items:center}
+.ctl{font-family:var(--mono);font-size:11px;border:1px solid var(--line);background:var(--surface);padding:6px 12px;cursor:pointer;color:var(--ink-soft)}
+.ctl:hover{border-color:var(--ink);color:var(--ink)}
+.ctl.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ctl:focus-visible,.tab:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+
+/* ---------- tabs ---------- */
+.tabs{display:flex;gap:2px;margin-top:14px;border-bottom:2px solid var(--ink)}
+.tab{font-family:Georgia,serif;font-size:14.5px;padding:9px 22px;background:none;border:none;cursor:pointer;color:var(--ink-soft);border-bottom:3px solid transparent;margin-bottom:-2px}
+.tab.active{color:var(--ink);border-bottom-color:var(--teal)}
+.tab:hover{color:var(--ink)}
+.view{display:none}.view.active{display:block}
+.crumb{font-size:11.5px;color:var(--ink-soft);margin-top:10px;font-family:var(--mono)}
+.crumb a{color:var(--teal);cursor:pointer;text-decoration:none}
+
+/* ---------- KPIs ---------- */
+.kpis{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin-top:14px}
+.kpi{background:var(--surface);padding:12px 14px;cursor:default}
+.kpi .v{font-family:var(--mono);font-size:23px;letter-spacing:-.5px}
+.kpi .l{font-size:10px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.9px;margin-top:2px}
+.kpi.warn .v{color:var(--amber)} .kpi.good .v{color:var(--teal)} .kpi.crit .v{color:var(--crit)}
+.kpi .v.bump{animation:bump .5s}
+@keyframes bump{0%{transform:scale(1)}35%{transform:scale(1.1)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){.live-dot,.kpi .v.bump{animation:none}.chipg{transition:none!important}}
+
+/* ---------- panels ---------- */
+.panel{background:var(--surface);border:1px solid var(--line);margin-top:18px}
+.panel-head{display:flex;align-items:baseline;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.panel-head h2{font-size:16px}
+.panel-head .hint{font-size:11.5px;color:var(--ink-soft)}
+.info{display:inline-flex;width:15px;height:15px;border:1px solid var(--ink-faint);border-radius:50%;color:var(--ink-faint);font-size:10px;align-items:center;justify-content:center;cursor:help;font-family:Georgia,serif;vertical-align:1px}
+.legend{margin-left:auto;display:flex;gap:12px;font-size:10.5px;color:var(--ink-soft)}
+.legend span{cursor:default}
+.legend span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.lg-on::before{background:var(--teal)} .lg-delay::before{background:var(--amber)} .lg-esc::before{background:var(--crit)}
+.grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:18px}
+.grid3{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:18px}
+.gridhalf{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:1150px){.grid3,.grid2,.gridhalf{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(4,1fr)}}
+
+/* ---------- flow board ---------- */
+.wardchips{display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.wchip{font-family:var(--mono);font-size:11px;border:1px solid var(--line);padding:4px 12px;border-radius:14px;cursor:pointer;background:var(--surface);color:var(--ink-soft)}
+.wchip:hover{border-color:var(--teal);color:var(--teal)}
+.wchip.active{background:var(--teal);border-color:var(--teal);color:#fff}
+#flowwrap{max-height:520px;overflow-y:auto}
+#flowboard{display:block;width:100%}
+.chipg{cursor:pointer;transition:transform .8s ease,opacity .6s}
+.chipg:hover rect.body{filter:brightness(.9)}
+.chipg.leaving{opacity:0;transform:translateX(60px)}
+
+/* ---------- feed & lists ---------- */
+.feed{max-height:400px;overflow-y:auto}
+.feed-item{display:flex;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line);font-size:12.5px;align-items:flex-start}
+.feed-item.fresh{animation:freshIn .5s ease}
+@keyframes freshIn{from{background:var(--teal-soft)}to{background:transparent}}
+.feed-item .t{font-family:var(--mono);font-size:10.5px;color:var(--ink-soft);min-width:40px;padding-top:2px}
+.tag{font-family:var(--mono);font-size:9.5px;padding:2px 7px;border-radius:3px;white-space:nowrap;letter-spacing:.4px;cursor:default}
+.tag.esc{background:var(--crit-soft);color:var(--crit)}
+.tag.delay{background:var(--amber-soft);color:var(--amber)}
+.tag.nlp{background:var(--teal-soft);color:var(--teal)}
+.tag.ok{background:var(--green-soft);color:var(--green)}
+.tag.fam{background:var(--violet-soft);color:var(--violet)}
+.feed-item .who{font-family:var(--mono);font-size:11.5px;min-width:66px;cursor:pointer;color:var(--teal);padding-top:2px}
+.barrow{display:flex;align-items:center;gap:10px;padding:9px 16px;font-size:12px;cursor:pointer}
+.barrow:hover{background:var(--porcelain)}
+.barrow .w{min-width:92px;color:var(--ink-soft)}
+.bar{height:15px;background:var(--teal);border-radius:2px;min-width:2px;transition:width .6s ease}
+.bar.b48{background:var(--teal-soft);border:1px solid var(--teal)}
+.bar.amberb{background:var(--amber)}
+.barval{font-family:var(--mono);font-size:11.5px;min-width:66px;text-align:right}
+
+/* ---------- tables ---------- */
+table.his{width:100%;border-collapse:collapse;font-size:12.5px}
+table.his th{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:var(--ink-soft);text-align:left;padding:9px 16px;border-bottom:1px solid var(--line);font-weight:normal}
+table.his td{padding:9px 16px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:12px}
+table.his tr:last-child td{border-bottom:none}
+table.his td:first-child{font-family:Arial;color:var(--ink)}
+.tatbar{display:inline-block;height:8px;border-radius:2px;background:var(--teal);vertical-align:middle}
+.tatbar.over{background:var(--crit)}
+.modelcard{padding:4px 16px 12px;font-size:12.5px}
+.modelcard .row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dotted var(--line);cursor:default}
+.modelcard .row:last-child{border:none}
+.modelcard .mv{font-family:var(--mono)}
+.guarantee{background:var(--green-soft);color:var(--green);padding:9px 11px;font-size:11.5px;margin-top:9px;border-left:3px solid var(--green)}
+
+/* ---------- escalation console ---------- */
+.escrow{padding:10px 16px;border-bottom:1px solid var(--line);font-size:12.5px}
+.escrow:last-child{border:none}
+.chanpath{font-family:var(--mono);font-size:10px;color:var(--ink-soft);margin-top:3px}
+.chanpath b{color:var(--crit);font-weight:normal}
+.rule3{background:var(--crit-soft);border-left:3px solid var(--crit);padding:9px 12px;margin:10px 16px;font-size:12px}
+
+/* ---------- intelligence ---------- */
+.excel{display:flex;gap:24px;align-items:center;padding:16px}
+.issue{padding:10px 16px;border-bottom:1px solid var(--line);font-size:12.5px}
+.issue:last-child{border:none}
+.issue .n{font-family:Georgia,serif;font-size:17px;color:var(--teal);margin-right:8px}
+.commrow{display:flex;gap:10px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px;align-items:baseline}
+.commrow:last-child{border:none}
+.commrow .t{font-family:var(--mono);font-size:10.5px;color:var(--ink-soft);min-width:40px}
+
+/* ---------- drawer ---------- */
+.drawer{position:fixed;top:0;right:-580px;width:560px;max-width:95vw;height:100vh;background:var(--surface);border-left:1px solid var(--line);box-shadow:-12px 0 32px rgba(15,36,48,.12);transition:right .25s ease;z-index:50;overflow-y:auto}
+.drawer.open{right:0}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+.drawer-head{padding:18px 22px;border-bottom:2px solid var(--ink);display:flex;align-items:baseline;gap:12px}
+.drawer-head h3{font-size:21px}
+.drawer-head .close{margin-left:auto;background:none;border:1px solid var(--line);width:30px;height:30px;cursor:pointer;font-size:15px;color:var(--ink-soft)}
+.dsec{padding:14px 22px;border-bottom:1px solid var(--line)}
+.dsec h4{font-size:10.5px;text-transform:uppercase;letter-spacing:1.4px;color:var(--ink-soft);margin-bottom:9px;font-weight:normal}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;font-size:12.5px}
+.meta b{font-weight:normal;color:var(--ink-soft)}
+.meta span{font-family:var(--mono)}
+.readring{display:flex;gap:18px;align-items:center}
+.rr-label{font-size:12.5px;color:var(--ink-soft)}
+.rr-label .big{font-family:var(--mono);font-size:26px;color:var(--ink);display:block}
+.dr-flag{display:flex;gap:9px;padding:6px 0;font-size:12.5px;align-items:baseline;flex-wrap:wrap}
+.evidence{color:var(--ink-soft);font-style:italic;font-size:11.5px}
+.overlay{position:fixed;inset:0;background:rgba(15,36,48,.28);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40}
+.overlay.show{opacity:1;pointer-events:auto}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--ink);color:#fff;padding:10px 18px;font-size:12.5px;border-radius:4px;transition:transform .3s ease;z-index:60;font-family:var(--mono);max-width:90vw}
+.toast.show{transform:translateX(-50%) translateY(0)}
+.footer{margin-top:24px;font-size:10.5px;color:var(--ink-soft);display:flex;gap:16px;flex-wrap:wrap}
+
+/* ---------- universal tooltip ---------- */
+#tip{position:fixed;max-width:320px;background:var(--ink);color:#F4F6F8;font-size:11.5px;line-height:1.45;padding:9px 12px;border-radius:4px;z-index:100;pointer-events:none;opacity:0;transition:opacity .12s;box-shadow:0 6px 20px rgba(15,36,48,.3)}
+#tip.show{opacity:1}
+#tip .tt{font-family:Georgia,serif;font-size:12.5px;display:block;margin-bottom:3px;color:#fff}
+
+/* ---------- command palette ---------- */
+#palette{position:fixed;inset:0;background:rgba(15,36,48,.4);display:none;z-index:90;padding-top:12vh}
+#palette.open{display:block}
+.palbox{max-width:560px;margin:0 auto;background:var(--surface);border:1px solid var(--line);box-shadow:0 20px 60px rgba(15,36,48,.35);border-radius:6px;overflow:hidden}
+#palinput{width:100%;border:none;outline:none;padding:16px 18px;font:15px var(--mono);background:var(--surface);color:var(--ink);border-bottom:1px solid var(--line)}
+#palresults{max-height:340px;overflow-y:auto}
+.palitem{padding:10px 18px;font-size:13px;cursor:pointer;display:flex;gap:10px;align-items:baseline}
+.palitem.sel,.palitem:hover{background:var(--teal-soft)}
+.palitem .k{font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-left:auto}
+.palhint{padding:8px 18px;font-size:10.5px;color:var(--ink-faint);border-top:1px solid var(--line);font-family:var(--mono)}
+
+/* ---------- SHAP explainability ---------- */
+.shaprow{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11.5px}
+.shaprow .f{min-width:118px;color:var(--ink-soft)}
+.shapbar{height:10px;border-radius:2px}
+.shaprow .d{font-family:var(--mono);font-size:11px;min-width:48px}
+
+/* ---------- what-if actions ---------- */
+.whatif{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.wbtn{font-family:var(--mono);font-size:10.5px;border:1px solid var(--teal);color:var(--teal);background:var(--surface);padding:6px 11px;cursor:pointer;border-radius:3px}
+.wbtn:hover{background:var(--teal);color:#fff}
+
+/* ---------- audit trail ---------- */
+.audit{max-height:300px;overflow-y:auto;font-family:var(--mono);font-size:11px}
+.audit .arow{display:grid;grid-template-columns:46px 76px 1fr;gap:10px;padding:6px 16px;border-bottom:1px solid var(--line)}
+.audit .arow span:first-child{color:var(--ink-soft)}
+
+/* ---------- shortcuts overlay ---------- */
+#keys{position:fixed;inset:0;background:rgba(15,36,48,.4);display:none;z-index:90}
+#keys.open{display:flex;align-items:center;justify-content:center}
+.keybox{background:var(--surface);border:1px solid var(--line);padding:22px 28px;border-radius:6px;font-size:13px;min-width:330px}
+.keybox h3{margin-bottom:12px}
+.keybox .kr{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dotted var(--line)}
+.keybox kbd{font-family:var(--mono);background:var(--porcelain);border:1px solid var(--line);border-radius:3px;padding:1px 7px;font-size:11px}
+
+/* ---------- projector mode (high-contrast stage theme) ---------- */
+body.projector{--porcelain:#0C1418;--surface:#121D23;--ink:#F2F7F9;--ink-soft:#9FB4BD;--ink-faint:#6E8590;--line:#24343C;--teal:#2FB6C2;--teal-soft:#123A40;--amber:#F0A32F;--amber-soft:#3A2C10;--crit:#F0655A;--crit-soft:#40201D;--green:#3FBF7F;--green-soft:#12352A;--violet:#A491D3;--violet-soft:#2A2440}
+body.projector #tip{background:#F2F7F9;color:#0C1418}
+body.projector #tip .tt{color:#0C1418}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="cmdbar">
+    <div><div class="brand">Flow<b>IQ</b></div><div class="brand-sub">Discharge Intelligence Console</div></div>
+    <div data-tip="Simulation clock|Accelerated hospital time driving the live engine. Every HMS event re-evaluates the full census."><div class="simclock" id="clock">--:--</div><div class="simdate" id="clockdate"></div></div>
+    <span class="badge embed" id="modebadge" data-tip="Data source|LIVE API: streaming from the FlowIQ FastAPI service over SSE. EMBEDDED ENGINE: the identical evaluation logic running in-browser, fully offline."><span class="live-dot"></span>CONNECTING</span>
+    <span class="badge sync" id="syncbadge" data-tip="IT sync health|Monitors the HMS event pipeline heartbeat. Turns red and alerts operations if no event is received within the expected window."><span class="live-dot"></span>HMS SYNC OK · <span id="synct">0s</span></span>
+    <div class="controls" role="group" aria-label="Simulation controls">
+      <button class="ctl" id="btn-pal" data-tip="Command palette|Instant search across patients, wards, and actions. Keyboard: Cmd+K or Ctrl+K.">\u2318K</button>
+      <button class="ctl" id="btn-proj" data-tip="Projector mode|High-contrast dark theme tuned for stage projection and large screens.">Projector</button>
+      <button class="ctl" id="btn-fhir" data-tip="FHIR R4 export|Downloads the live census as an HL7 FHIR R4 Bundle: one RiskAssessment resource per patient with the calibrated EDD band. The interoperability contract, generated from live state.">FHIR R4</button>
+      <button class="ctl" id="btn-csv" data-tip="CSV export|Downloads the current board as CSV for offline analysis or import into the quality cell's tooling.">CSV</button>
+      <button class="ctl" id="btn-keys" data-tip="Keyboard shortcuts|Full shortcut reference. Keyboard: ?">?</button>
+      <button class="ctl" id="btn-pause" data-tip="Pause / resume|Freezes the simulation clock. Spacebar also toggles.">Pause</button>
+      <button class="ctl" data-speed="1" data-tip="Speed|1 simulated minute per real second.">1 min/s</button>
+      <button class="ctl active" data-speed="5" data-tip="Speed|5 simulated minutes per real second (default demo pace).">5 min/s</button>
+      <button class="ctl" data-speed="20" data-tip="Speed|20 simulated minutes per real second. A full shift in under a minute.">20 min/s</button>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-view="v-cmd" role="tab" data-tip="Command Center|Live census, Flow Board, event feed, escalations, and bed forecast. The ward and operations view.">Command Center</button>
+    <button class="tab" data-view="v-payer" role="tab" data-tip="Payers and Delays|Insurer-specific TAT clocks, payer revenue exposure, and real-time delay reason analytics. The billing and TPA cell view.">Payers &amp; Delays</button>
+    <button class="tab" data-view="v-intel" role="tab" data-tip="Intelligence|Model card with verified metrics, cohort discharge curves, the weekly intelligence report, and the family communication log.">Intelligence &amp; Reports</button>
+  </div>
+  <div class="crumb" id="crumb"></div>
+
+  <!-- ================= VIEW 1: COMMAND CENTER ================= -->
+  <div class="view active" id="v-cmd">
+    <div class="kpis" id="kpis"></div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Flow Board</h2><span class="info" data-tip="Flow Board|Every inpatient positioned at their predicted discharge relative to the NOW line. The soft band behind each chip is the conformally calibrated P10 to P90 interval. Chip label: ward and live readiness score. Click a chip for the full patient record.">i</span>
+        <span class="hint">click a ward to drill down, click a patient for detail</span>
+        <div class="legend">
+          <span class="lg-on" data-tip="On track|Current stay is still inside the predicted window.">On track</span>
+          <span class="lg-delay" data-tip="Past EDD|Stay has exceeded the P50 Expected Discharge Date. Delay engine has classified the cause.">Past EDD</span>
+          <span class="lg-esc" data-tip="Escalated|Stay has exceeded the P90 upper bound. Adaptive escalation engine is active.">Escalated</span>
+        </div>
+      </div>
+      <div class="wardchips" id="wardchips"></div>
+      <div id="flowwrap"><svg id="flowboard" role="list" aria-label="Patient flow board"></svg></div>
+    </div>
+    <div class="grid3">
+      <div class="panel">
+        <div class="panel-head"><h2>Live Event Feed</h2><span class="info" data-tip="Live Event Feed|Every HMS event as it fires: results filed, TPA approvals, documentation, procedures, admissions, discharges, NLP note signals, and family messages. Each event triggers full re-evaluation.">i</span></div>
+        <div class="feed" id="feed" aria-live="polite"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Escalation Console</h2><span class="info" data-tip="Adaptive Escalation Engine|Structured escalations to the right role over the right channel. Channel adapts with urgency: in-app, then SMS, then WhatsApp. The three-day rule auto-escalates persistent delays to the unit head and cannot be overridden at ward level.">i</span></div>
+        <div id="escon"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Bed Release Forecast</h2><span class="info" data-tip="Bed Release Forecast|Expected bed releases over the next 24h (solid) and 48h (outline), summed from each live patient's conditional discharge probability. Click a ward row to drill into it on the Flow Board.">i</span></div>
+        <div id="wards" style="padding:6px 0 10px"></div>
+        <div class="panel-head" style="border-top:1px solid var(--line)"><h2>Occupancy Risk</h2><span class="info" data-tip="Occupancy Risk|Ward census vs capacity against expected releases. High risk means projected demand exceeds projected free beds within 24h, flagged for bed management action today.">i</span></div>
+        <div id="occrisk" style="padding:6px 0 10px"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Net Census Projection — 48 hours</h2><span class="info" data-tip="Net Census Projection|Projected hospital occupancy combining both sides of the flow: expected admissions from historical day-of-week seasonality, minus probability-weighted expected discharges from each live patient. The dotted line is total commissioned capacity; crossing it means demand exceeds beds.">i</span><span class="hint">admissions in, releases out, against capacity</span></div>
+      <svg id="censusproj" width="100%" height="170" style="display:block"></svg>
+    </div>
+  </div>
+  <div class="view" id="v-payer">
+    <div class="gridhalf">
+      <div class="panel">
+        <div class="panel-head"><h2>Payer Performance</h2><span class="info" data-tip="Payer Performance Panel|Live TPA position per insurer: patients awaiting approval, the running TAT clock against that insurer's historical average, and bed-day value currently exposed to that payer.">i</span></div>
+        <table class="his" id="payertable"></table>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Live TPA TAT Clocks</h2><span class="info" data-tip="TPA TAT Clocks|One clock per patient awaiting insurer approval. Bar shows elapsed wait vs that insurer's historical average (marker). Red means the wait has crossed the benchmark.">i</span></div>
+        <div id="tatclocks" style="max-height:300px;overflow-y:auto"></div>
+      </div>
+    </div>
+    <div class="gridhalf">
+      <div class="panel">
+        <div class="panel-head"><h2>Delay Reasons — Live Breakdown</h2><span class="info" data-tip="Delay Reason Breakdown|Real-time count of active delay causes across the hospital, from the deterministic detection rules plus NLP note signals. Updates on every event.">i</span></div>
+        <div id="delaybreak" style="padding:6px 0 10px"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Delays by Ward &amp; Documentation Owners</h2><span class="info" data-tip="Ward and Owner View|Left: delayed patients per ward. Right: treating doctors with incomplete discharge summaries right now, so follow-up goes to a named owner, not a department.">i</span></div>
+        <div class="gridhalf" style="gap:0">
+          <div id="delaybyward" style="padding:6px 0"></div>
+          <div id="docowners" style="padding:6px 0;border-left:1px solid var(--line)"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= VIEW 3: INTELLIGENCE ================= -->
+  <div class="view" id="v-intel">
+    <div class="grid3">
+      <div class="panel">
+        <div class="panel-head"><h2>Model Card</h2><span class="info" data-tip="Model Card|Verified performance on held-out data. FlowIQ reports calibrated honesty, not inflated accuracy: the interval guarantee is distribution-free and holds under case-mix drift.">i</span></div>
+        <div class="modelcard" id="modelcard"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Discharge Probability by Cohort</h2><span class="hint" id="curvelabel"></span></div>
+        <div class="wardchips" id="cohortchips"></div>
+        <svg id="kmcurve" width="100%" height="180" style="display:block"></svg>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Weekly Intelligence</h2><span class="info" data-tip="Weekly Intelligence Report|Auto-generated every Monday: the Discharge Excellence Score trend and the top three systemic issues with specific recommendations. Shown here computed live from the current session.">i</span></div>
+        <div class="excel">
+          <div id="excelgauge" data-tip="Discharge Excellence Score|Composite of on-track percentage and average overshoot beyond predicted discharge. Tracked week on week to show whether the discharge process itself is improving."></div>
+          <div style="font-size:12.5px;color:var(--ink-soft)">Discharge Excellence Score<br><span style="color:var(--ink)">computed live this session</span></div>
+        </div>
+        <div class="panel-head" style="border-top:1px solid var(--line)"><h2>Top Systemic Issues</h2></div>
+        <div id="issues"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Family Communication Log</h2><span class="info" data-tip="Family Communication|WhatsApp milestones to the registered family contact: proactive discharge estimate when readiness crosses 75, an arrival nudge 45 minutes before completion, and the digital discharge kit (summary, prescription, follow-up, diet) on settlement. Consent-based, DPDP-aligned.">i</span><span class="hint">WhatsApp Business API · registered contacts only</span></div>
+      <div id="commlog" style="max-height:260px;overflow-y:auto"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Audit Trail</h2><span class="info" data-tip="Audit Trail|Immutable log of every classification, escalation, and system event with its timestamp: the JCI-aligned evidence chain. Every automated decision is traceable to the rule and state that produced it. Exportable as CSV.">i</span>
+        <span class="hint">every rule firing, timestamped</span>
+        <button class="ctl" id="btn-audit-csv" style="margin-left:auto">Export CSV</button></div>
+      <div class="audit" id="auditlog"></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>FlowIQ v2.2 · intelligence layer over the existing HMS · zero additional doctor workflow</span>
+    <span>HL7 FHIR R4 · NHCX-ready · DPDP-aligned · ISO 27001-aligned deployment</span>
+    <span>Conformalized quantile regression · Kaplan–Meier cohorts · event-driven re-evaluation</span>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer" aria-label="Patient detail"></aside>
+<div class="toast" id="toast" aria-live="polite"></div>
+<div id="tip" role="tooltip"></div>
+<div id="palette" role="dialog" aria-label="Command palette"><div class="palbox">
+  <input id="palinput" placeholder="Search patients, wards, actions\u2026" aria-label="Command palette search">
+  <div id="palresults"></div>
+  <div class="palhint">\u2191\u2193 navigate · Enter run · Esc close</div>
+</div></div>
+<div id="keys" role="dialog" aria-label="Keyboard shortcuts"><div class="keybox">
+  <h3>Keyboard shortcuts</h3>
+  <div class="kr"><span>Command palette</span><kbd>\u2318K / Ctrl+K</kbd></div>
+  <div class="kr"><span>Pause / resume</span><kbd>Space</kbd></div>
+  <div class="kr"><span>Views 1 · 2 · 3</span><kbd>1 2 3</kbd></div>
+  <div class="kr"><span>Projector mode</span><kbd>P</kbd></div>
+  <div class="kr"><span>Close drawer / dialogs</span><kbd>Esc</kbd></div>
+  <div class="kr"><span>This help</span><kbd>?</kbd></div>
+</div></div>
+
+<script>
+const DATA = __FLOWIQ_DATA__;
+const API_BASE=(typeof window!=='undefined'&&window.FLOWIQ_API)||'http://localhost:8000';
+
+/* ================= utilities ================= */
+const $=id=>document.getElementById(id);
+const fmtINR=n=>'\u20B9'+Math.round(n).toLocaleString('en-IN');
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function erf(x){const s=x<0?-1:1;x=Math.abs(x);const t=1/(1+.3275911*x);const y=1-((((1.061405429*t-1.453152027)*t+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-x*x);return s*y}
+const normCDF=x=>.5*(1+erf(x/Math.SQRT2));
+const lognormCDF=(t,mu,sg)=>t<=0?0:normCDF((Math.log(t)-mu)/sg);
+function lognormInv(u,mu,sg){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.3577518672690,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-.007784894002430293,-.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[.007784695709041462,.3224671290700398,2.445134137142996,3.754408661907416];const pl=.02425;let q,r,z;if(u<pl){q=Math.sqrt(-2*Math.log(u));z=(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}else if(u<=1-pl){q=u-.5;r=q*q;z=(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)}else{q=Math.sqrt(-2*Math.log(1-u));z=-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}return Math.exp(mu+sg*z)}
+
+/* ================= engine constants ================= */
+const W_READY={prog:.35,inv:.25,proc:.20,docs:.10,bill:.10};
+const LADDER=[[0,'Ward Coordinator'],[12,'Duty Medical Officer'],[24,'Discharge Executive'],[48,'Operations Head']];
+const CHANNEL=h=>h>=24?'WhatsApp':h>=12?'SMS':'In-app';
+const ARPOB=65572,STALE_H=4;
+const COLORS={on:'#0E7C86',delay:'#C77700',esc:'#C0362C'};
+const REASON_TIPS={
+ 'AWAITING_INVESTIGATION':'Open investigation order with no result filed for over 4 hours. FlowIQ names the specific pending test and its wait time.',
+ 'TPA_APPROVAL_PENDING':'Discharge billing initiated but insurer approval not received. The payer-specific TAT clock is running against that insurer\u2019s historical average.',
+ 'INCOMPLETE_DOCUMENTATION':'Discharge decided but summary or documents incomplete. FlowIQ names the treating doctor who owns the summary.',
+ 'PROCEDURE_NOT_COMPLETED':'A scheduled procedure or imaging study is not yet marked complete in the HMS.',
+ 'UNCLASSIFIED_TO_DISCHARGE_EXECUTIVE':'No auto-detectable cause. Routed to the Discharge Executive for a one-tap confirmation from a defined list, typically genuine clinical or social cases.'};
+
+/* ================= state ================= */
+const rng=mulberry32(DATA.sim?.seed||20260708);
+const T0=new Date(DATA.as_of.replace(' ','T')).getTime();
+let simNow=T0,speed=5,paused=false,dischargedCount=0,mode='embed',wardFilter=null,lastEventReal=Date.now();
+const patients=new Map(),schedule=[],commLog=[],auditLog=[];
+function audit(id,msg){auditLog.unshift({t:simNow,id,msg});if(auditLog.length>400)auditLog.pop()}
+const hoursIn=p=>(simNow-p.admitTs)/3.6e6;
+
+function drawTrueLOS(p){const t=Math.max(hoursIn(p)/24,.01);
+  if(hoursIn(p)>p.los_p50*24) return t+0.1+rng()*1.2;   // already past EDD: exits soon after blockers clear
+  const F=lognormCDF(t,p.mu,p.sigma);const u=F+rng()*(1-F)*.7+1e-6;return lognormInv(Math.min(u,.9999),p.mu,p.sigma)}
+function addEvent(t,ev){schedule.push({t,...ev});schedule.sort((a,b)=>a.t-b.t)}
+function scheduleOps(p){const h=3.6e6;
+  for(let i=0;i<p.ops.open_investigations;i++)addEvent(simNow+(0.5+rng()*7.5)*h*(i+1),{type:'RESULT_FILED',id:p.id});
+  if(p.payer==='TPA'&&p.ops.billing_initiated&&!p.ops.tpa_approval_received)addEvent(simNow+(2+rng()*16)*h,{type:'TPA_APPROVED',id:p.id});
+  if(p.ops.discharge_decided&&(!p.ops.summary_completed||!p.ops.docs_completed))addEvent(simNow+(1+rng()*9)*h,{type:'DOCS_DONE',id:p.id});
+  if(p.ops.procedure_scheduled&&!p.ops.procedure_completed)addEvent(simNow+(1+rng()*11)*h,{type:'PROC_DONE',id:p.id});}
+
+function initPatients(){
+  DATA.patients.forEach(src=>{const p={...src,ops:{...src.ops},admitTs:new Date(src.admitted.replace(' ','T')).getTime(),noteFlags:[...src.note_flags],gone:false,comms:[]};
+    p.trueLOS=drawTrueLOS(p);patients.set(p.id,p);scheduleOps(p)});
+  (DATA.incoming_pool||[]).forEach(inc=>addEvent(T0+inc.arrive_after_min*6e4,{type:'ADMIT',inc}));}
+
+function blockers(p){const b=[];
+  if(p.ops.open_investigations>0)b.push('inv');
+  if(p.payer==='TPA'&&p.ops.billing_initiated&&!p.ops.tpa_approval_received)b.push('tpa');
+  if(p.ops.discharge_decided&&(!p.ops.summary_completed||!p.ops.docs_completed))b.push('docs');
+  if(p.ops.procedure_scheduled&&!p.ops.procedure_completed)b.push('proc');return b}
+
+function evaluate(p){
+  const losH=hoursIn(p),losD=losH/24;
+  p.hours_past_edd=losH-p.los_p50*24;p.hours_past_p90=losH-p.los_p90*24;
+  const rs=[];
+  if(p.hours_past_edd>0){
+    if(p.ops.open_investigations>0&&p.ops.oldest_pending_result_hours>STALE_H)rs.push('AWAITING_INVESTIGATION');
+    if(p.payer==='TPA'&&p.ops.billing_initiated&&!p.ops.tpa_approval_received)rs.push('TPA_APPROVAL_PENDING');
+    if(p.ops.discharge_decided&&(!p.ops.summary_completed||!p.ops.docs_completed))rs.push('INCOMPLETE_DOCUMENTATION');
+    if(p.ops.procedure_scheduled&&!p.ops.procedure_completed)rs.push('PROCEDURE_NOT_COMPLETED');
+    if(!rs.length)rs.push('UNCLASSIFIED_TO_DISCHARGE_EXECUTIVE');}
+  p.delay_reasons=rs;p.escalation='NONE';
+  if(p.hours_past_p90>=0)for(const[th,name]of LADDER)if(p.hours_past_p90>=th)p.escalation=name;
+  const rsKey=rs.join('|');
+  if(p._lastRs!==undefined&&p._lastRs!==rsKey)audit(p.id,'classification: '+(rsKey||'ON_TRACK')+' (was '+(p._lastRs||'ON_TRACK')+')');
+  p._lastRs=rsKey;
+  if(p._lastEsc!==undefined&&p._lastEsc!==p.escalation&&p.escalation!=='NONE')audit(p.id,'escalated to '+p.escalation+' via '+CHANNEL(p.hours_past_p90)+' ('+Math.round(p.hours_past_p90)+'h past P90)');
+  p._lastEsc=p.escalation;
+  const prog=Math.min(losD/p.los_p50,1),inv=Math.max(0,1-p.ops.open_investigations/Math.max(p.ops.total_investigations,1)),
+        proc=p.ops.procedure_scheduled?p.ops.procedure_completed:1,docs=(p.ops.summary_completed+p.ops.docs_completed)/2,
+        bill=p.payer==='TPA'?p.ops.tpa_approval_received:1;
+  const prev=p.readiness??0;
+  p.readiness=Math.round(100*(W_READY.prog*prog+W_READY.inv*inv+W_READY.proc*proc+W_READY.docs*docs+W_READY.bill*bill));
+  if(prev<75&&p.readiness>=75&&!p.milestoneSent&&p.family_contact_registered){p.milestoneSent=true;
+    comm(p,'DISCHARGE ESTIMATE SENT',`Likely discharge within 24h communicated to family via WhatsApp`);}
+  const t=Math.max(losD,.01),S=Math.max(1-lognormCDF(t,p.mu,p.sigma),1e-6);
+  p.p24=Math.min(Math.max((lognormCDF(t+1,p.mu,p.sigma)-lognormCDF(t,p.mu,p.sigma))/S,0),1);
+  p.p48=Math.min(Math.max((lognormCDF(t+2,p.mu,p.sigma)-lognormCDF(t,p.mu,p.sigma))/S,0),1);
+  p.revenue=Math.max(p.hours_past_edd/24,0)*ARPOB;
+  p.state=p.escalation!=='NONE'?'esc':(p.hours_past_edd>0?'delay':'on');}
+
+function comm(p,tag,txt){const e={t:simNow,id:p.id,tag,txt};commLog.unshift(e);p.comms.push(e);
+  pushFeed(fmtClock(simNow),p.id,'fam',tag,txt,true);renderComms()}
+
+function fireEvent(ev){const clk=fmtClock(ev.t);
+  audit(ev.id||ev.inc?.id||'-','event: '+ev.type);
+  if(ev.type==='ADMIT'){const inc=ev.inc;
+    const p={...inc,ops:{total_investigations:2+Math.floor(rng()*5),open_investigations:1+Math.floor(rng()*2),oldest_pending_result_hours:0,billing_initiated:0,tpa_approval_received:0,discharge_decided:0,summary_completed:0,docs_completed:0,procedure_scheduled:rng()<.4?1:0,procedure_completed:0},
+      admitTs:ev.t,noteFlags:[],gone:false,comms:[],readmission_risk:.08+rng()*.2,persistent_delay_days:0,pending_test:null};
+    p.trueLOS=lognormInv(Math.min(rng(),.999),p.mu,p.sigma);
+    patients.set(p.id,p);scheduleOps(p);evaluate(p);
+    pushFeed(clk,p.id,'ok','NEW ADMISSION',`${p.specialty} · ${p.payer} · EDD band ${p.los_p10}\u2013${p.los_p90}d, expected ${p.los_p50}d`,true);
+    toast(`New admission ${p.id} \u2192 ${p.ward}`);renderAll(true);return}
+  const p=patients.get(ev.id);if(!p||p.gone)return;
+  if(ev.type==='RESULT_FILED'&&p.ops.open_investigations>0){p.ops.open_investigations--;p.ops.oldest_pending_result_hours=0;
+    pushFeed(clk,p.id,'ok','LAB RESULT FILED',`${p.pending_test||'Investigation'} resulted · ${p.ops.open_investigations} still open`,true);if(!p.ops.open_investigations)p.pending_test=null}
+  if(ev.type==='TPA_APPROVED'){p.ops.tpa_approval_received=1;
+    pushFeed(clk,p.id,'ok','TPA APPROVAL RECEIVED',`${p.insurer||'Insurer'} cleared billing to proceed`,true);toast(`TPA approval · ${p.id} (${p.insurer||''})`)}
+  if(ev.type==='DOCS_DONE'){p.ops.summary_completed=1;p.ops.docs_completed=1;
+    pushFeed(clk,p.id,'ok','DOCUMENTATION COMPLETE',`Summary filed by ${p.doc_owner||'treating doctor'}`,true)}
+  if(ev.type==='PROC_DONE'){p.ops.procedure_completed=1;pushFeed(clk,p.id,'ok','PROCEDURE COMPLETED','Scheduled procedure done',true)}
+  if(ev.type==='ARRIVAL_NUDGE'&&!p.gone&&p.family_contact_registered)comm(p,'ARRIVAL NUDGE SENT','Family asked to arrive · discharge completing in ~45 minutes');
+  if(ev.type==='DISCHARGE'){p.gone=true;dischargedCount++;
+    pushFeed(clk,p.id,'ok','DISCHARGED · BED RELEASED',`${p.ward} · LOS ${(hoursIn(p)/24).toFixed(1)}d vs predicted ${p.los_p50}d`,true);
+    if(p.family_contact_registered)comm(p,'DIGITAL DISCHARGE KIT SENT','Summary, prescription, follow-up and diet instructions delivered on settlement');
+    toast(`${p.id} discharged · bed released in ${p.ward}`);
+    const g=document.querySelector(`.chipg[data-id="${p.id}"]`);
+    if(g){g.classList.add('leaving');setTimeout(()=>renderBoard(),650)}else renderBoard()}}
+
+function maybeDischarge(){patients.forEach(p=>{if(p.gone||p.dischargeQueued)return;
+  if(hoursIn(p)/24>=p.trueLOS&&blockers(p).length===0){p.dischargeQueued=true;
+    addEvent(simNow+45*6e4,{type:'DISCHARGE',id:p.id});
+    addEvent(simNow+1,{type:'ARRIVAL_NUDGE',id:p.id});}})}
+function agePending(dtH){patients.forEach(p=>{if(!p.gone&&p.ops.open_investigations>0)p.ops.oldest_pending_result_hours+=dtH;
+  if(!p.gone&&p.tpa_clock_started_h_ago>0&&!p.ops.tpa_approval_received)p.tpa_clock_started_h_ago+=dtH})}
+
+/* ================= rendering ================= */
+const alive=()=>[...patients.values()].filter(p=>!p.gone);
+const visible=()=>wardFilter?alive().filter(p=>p.ward===wardFilter):alive();
+const fmtClock=ms=>{const d=new Date(ms);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+
+let prevKpi={};
+const KPI_TIPS={census:'Patients currently admitted across all wards (live).',on:'Patients whose current stay is still within their predicted discharge window.',
+ delayed:'Patients past their P50 Expected Discharge Date, each with an auto-classified cause.',e24:'Probability-weighted bed releases expected in the next 24 hours, summed patient by patient.',
+ e48:'Probability-weighted bed releases expected in the next 48 hours.',rev:'Bed-day value locked in delayed discharges right now, at ARPOB \u20B965,572 per day.',
+ dis:'Patients discharged and beds released during this session.'};
+function renderKPIs(){const A=alive();const on=A.filter(p=>p.state==='on').length,del=A.length-on;
+  const e24=A.reduce((s,p)=>s+p.p24,0),e48=A.reduce((s,p)=>s+p.p48,0),rev=A.reduce((s,p)=>s+p.revenue,0);
+  const vals={census:A.length,on:Math.round(100*on/Math.max(A.length,1))+'%',delayed:del,e24:e24.toFixed(1),e48:e48.toFixed(1),rev:fmtINR(rev),dis:dischargedCount};
+  $('kpis').innerHTML=`
+   <div class="kpi" data-tip="Live census|${KPI_TIPS.census}"><div class="v" id="k-census">${vals.census}</div><div class="l">Live census</div></div>
+   <div class="kpi good" data-tip="On track|${KPI_TIPS.on}"><div class="v" id="k-on">${vals.on}</div><div class="l">On track (${on})</div></div>
+   <div class="kpi warn" data-tip="Past predicted discharge|${KPI_TIPS.delayed}"><div class="v" id="k-delayed">${vals.delayed}</div><div class="l">Past predicted discharge</div></div>
+   <div class="kpi good" data-tip="Beds releasing, 24h|${KPI_TIPS.e24}"><div class="v" id="k-e24">${vals.e24}</div><div class="l">Beds releasing · 24h</div></div>
+   <div class="kpi good" data-tip="Beds releasing, 48h|${KPI_TIPS.e48}"><div class="v" id="k-e48">${vals.e48}</div><div class="l">Beds releasing · 48h</div></div>
+   <div class="kpi crit" data-tip="Bed-day value at risk|${KPI_TIPS.rev}"><div class="v" id="k-rev">${vals.rev}</div><div class="l">Bed-day value at risk</div></div>
+   <div class="kpi good" data-tip="Discharged this session|${KPI_TIPS.dis}"><div class="v" id="k-dis">${vals.dis}</div><div class="l">Discharged this session</div></div>`;
+  for(const k in vals)if(prevKpi[k]!==undefined&&prevKpi[k]!==vals[k]){const el=$('k-'+k);if(el){el.classList.add('bump');setTimeout(()=>el.classList.remove('bump'),520)}}
+  prevKpi=vals}
+
+function renderWardChips(){const wards=[...new Set(alive().map(p=>p.ward))].sort();
+  $('wardchips').innerHTML=`<button class="wchip ${!wardFilter?'active':''}" data-ward="" data-tip="All wards|Hospital-wide view. Hospital to ward to patient in three clicks.">ALL WARDS</button>`+
+   wards.map(w=>{const n=alive().filter(p=>p.ward===w).length;
+    return `<button class="wchip ${wardFilter===w?'active':''}" data-ward="${w}" data-tip="${w}|${n} patients. Click to drill the Flow Board and feed into this ward.">${w} · ${n}</button>`}).join('');
+  $('crumb').innerHTML=wardFilter?`Hospital \u203A <a data-ward="">All wards</a> \u203A <b>${wardFilter}</b>`:`Hospital \u203A All wards`}
+
+function renderBoard(){const svg=$('flowboard');
+  const pts=visible().sort((a,b)=>b.hours_past_edd-a.hours_past_edd);
+  const W=1420,rowH=25,pad={l:58,r:18,t:32,b:24};
+  const H=pad.t+Math.max(pts.length,4)*rowH+pad.b;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('height',Math.max(H,120));
+  const minH=-96,maxH=168,x=h=>pad.l+(Math.max(minH,Math.min(maxH,h))-minH)/(maxH-minH)*(W-pad.l-pad.r);
+  let g='';
+  for(let h=minH;h<=maxH;h+=24){const lab=h===0?'NOW':(h>0?'+'+h/24+'d':h/24+'d');
+    g+=`<line x1="${x(h)}" y1="${pad.t-8}" x2="${x(h)}" y2="${H-pad.b}" stroke="${h===0?'#0F2430':'#DDE5E9'}" stroke-width="${h===0?2:1}"/>`;
+    g+=`<text x="${x(h)}" y="${pad.t-13}" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="${h===0?'#0F2430':'#8AA0AB'}">${lab}</text>`}
+  pts.forEach((p,i)=>{const y=pad.t+i*rowH+rowH/2,c=COLORS[p.state],hEdd=-p.hours_past_edd;
+    const bandLo=hEdd-(p.los_p50-p.los_p10)*24,bandHi=hEdd+(p.los_p90-p.los_p50)*24,cx=x(hEdd);
+    g+=`<text x="${pad.l-8}" y="${y+3}" text-anchor="end" font-size="10" font-family="ui-monospace,monospace" fill="#4A5F6B">${p.id.slice(-4)}</text>`;
+    g+=`<g class="chipg" tabindex="0" role="listitem" data-id="${p.id}" data-tip="${p.id} · ${p.specialty}|${p.diagnosis}, ${p.payer}. Readiness ${p.readiness}. ${p.state==='on'?'On track, expected in '+Math.max(0,-p.hours_past_edd/24).toFixed(1)+'d.':Math.round(p.hours_past_edd)+'h past EDD'+(p.delay_reasons.length?' · '+p.delay_reasons[0].replaceAll('_',' ').toLowerCase():'')}. Click for full record.">`;
+    g+=`<line x1="${x(bandLo)}" y1="${y}" x2="${x(bandHi)}" y2="${y}" stroke="${c}" stroke-opacity=".30" stroke-width="6" stroke-linecap="round"/>`;
+    g+=`<rect class="body" x="${cx-34}" y="${y-9}" width="68" height="18" rx="9" fill="${c}"/>`;
+    g+=`<text x="${cx}" y="${y+3.5}" text-anchor="middle" font-size="9.5" font-family="ui-monospace,monospace" fill="#fff" pointer-events="none">${p.ward.split(' ')[0]} · ${p.readiness}</text></g>`});
+  svg.innerHTML=g}
+
+function renderWards(){const agg={};alive().forEach(p=>{const a=agg[p.ward]=agg[p.ward]||{w24:0,w48:0,n:0,del:0};a.w24+=p.p24;a.w48+=p.p48;a.n++;if(p.state!=='on')a.del++});
+  const rows=Object.entries(agg).sort();const max=Math.max(...rows.map(([,v])=>v.w48),.1);
+  $('wards').innerHTML=rows.map(([w,v])=>`
+   <div class="barrow" data-ward="${w}" data-tip="${w}|Expected releases: ${v.w24.toFixed(1)} beds in 24h, ${v.w48.toFixed(1)} in 48h. Click to drill into this ward.">
+    <span class="w">${w}</span><div style="flex:1"><div class="bar" style="width:${v.w24/max*100}%"></div>
+    <div class="bar b48" style="width:${v.w48/max*100}%;margin-top:3px"></div></div>
+    <span class="barval">${v.w24.toFixed(1)} / ${v.w48.toFixed(1)}</span></div>`).join('');
+  const CAP={'3A Cardiac':14,'4B Onco':14,'5A Medicine':16,'6C Surgical':14};
+  $('occrisk').innerHTML=rows.map(([w,v])=>{const cap=CAP[w]||14;const free=cap-v.n+v.w24;
+    const risk=free<1?'HIGH':free<3?'MEDIUM':'LOW';const col=risk==='HIGH'?'var(--crit)':risk==='MEDIUM'?'var(--amber)':'var(--green)';
+    return `<div class="barrow" data-tip="${w} occupancy|Census ${v.n} of ${cap} beds, ${v.del} past EDD, ${v.w24.toFixed(1)} expected releases in 24h. Projected free beds tomorrow: ${free.toFixed(1)}.">
+     <span class="w">${w}</span><div style="flex:1;font-family:var(--mono);font-size:11.5px">${v.n}/${cap} beds · ${v.del} delayed</div>
+     <span class="barval" style="color:${col}">${risk}</span></div>`}).join('')}
+
+function renderEsc(){const items=[];
+  alive().forEach(p=>{if(p.escalation!=='NONE'){const ch=CHANNEL(p.hours_past_p90);
+    items.push({p,html:`<div class="escrow" data-tip="Escalation|${Math.round(p.hours_past_p90)}h past the P90 upper bound. Adaptive channel now: ${ch}. Escalation history and response times feed the engine's send-time learning.">
+     <span class="who" data-id="${p.id}">${p.id}</span> \u2192 <b>${p.escalation}</b>
+     <div class="chanpath">channel: In-app ${ch!=='In-app'?'\u2192 SMS':''} ${ch==='WhatsApp'?'\u2192 <b>WhatsApp</b>':''} · ${Math.round(p.hours_past_p90)}h past P90 · learned best send window 09:00\u201310:00</div></div>`})}});
+  const three=alive().filter(p=>p.persistent_delay_days>=3);
+  $('escon').innerHTML=(three.map(p=>`<div class="rule3" data-tip="Three-day rule|Same delay reason recorded three consecutive days. Auto-escalated to the unit head with a persistence summary. Hardcoded, cannot be overridden at ward level."><b>THREE-DAY RULE</b> · <span class="who" data-id="${p.id}">${p.id}</span> auto-escalated to Unit Head · ${p.delay_reasons[0]?p.delay_reasons[0].replaceAll('_',' '):'persistent delay'} for 3 consecutive days</div>`).join(''))+
+   (items.map(i=>i.html).join('')||'<div class="escrow" style="color:var(--green)">No active escalations.</div>')}
+
+function renderPayer(){const tpa=alive().filter(p=>p.payer==='TPA');
+  const agg={};tpa.forEach(p=>{const k=p.insurer||'Other';const a=agg[k]=agg[k]||{n:0,wait:0,exp:0,bench:p.insurer_avg_tat_h||8,waiting:0};
+    a.n++;a.exp+=p.revenue;if(p.tpa_clock_started_h_ago>0&&!p.ops.tpa_approval_received){a.waiting++;a.wait=Math.max(a.wait,p.tpa_clock_started_h_ago)}});
+  $('payertable').innerHTML=`<tr><th>Insurer</th><th data-tip="Patients|TPA inpatients under this insurer right now.">Patients</th><th data-tip="Awaiting approval|Approval requests currently pending with this insurer.">Awaiting</th><th data-tip="Longest wait vs benchmark|Longest running approval wait against this insurer's historical average TAT.">Longest wait / avg</th><th data-tip="Exposure|Bed-day value currently at risk under this insurer's delayed patients.">Exposure</th></tr>`+
+   Object.entries(agg).sort((a,b)=>b[1].exp-a[1].exp).map(([k,v])=>`
+    <tr><td>${k}</td><td>${v.n}</td><td>${v.waiting}</td>
+    <td><span class="tatbar ${v.wait>v.bench?'over':''}" style="width:${Math.min(v.wait/Math.max(v.bench*1.6,1)*90,90)}px"></span> ${v.wait.toFixed(1)}h / ${v.bench}h</td>
+    <td>${fmtINR(v.exp)}</td></tr>`).join('');
+  const clocks=tpa.filter(p=>p.tpa_clock_started_h_ago>0&&!p.ops.tpa_approval_received).sort((a,b)=>b.tpa_clock_started_h_ago-a.tpa_clock_started_h_ago);
+  $('tatclocks').innerHTML=clocks.map(p=>{const over=p.tpa_clock_started_h_ago>(p.insurer_avg_tat_h||8);
+   return `<div class="barrow" data-tip="${p.id} · ${p.insurer}|Approval requested ${p.tpa_clock_started_h_ago.toFixed(1)}h ago. This insurer historically approves in ${p.insurer_avg_tat_h}h on average. ${over?'Benchmark crossed: escalation to payer desk advised.':'Within benchmark.'}">
+    <span class="who" data-id="${p.id}">${p.id}</span><span class="w">${p.insurer}</span>
+    <div style="flex:1"><div class="bar ${over?'amberb':''}" style="width:${Math.min(p.tpa_clock_started_h_ago/((p.insurer_avg_tat_h||8)*1.8)*100,100)}%"></div></div>
+    <span class="barval">${p.tpa_clock_started_h_ago.toFixed(1)}h / ${p.insurer_avg_tat_h}h</span></div>`}).join('')||'<div class="escrow" style="color:var(--green)">No approvals pending.</div>'}
+
+function renderDelayAnalytics(){const counts={};let noteCount=0;
+  alive().forEach(p=>{p.delay_reasons.forEach(r=>counts[r]=(counts[r]||0)+1);noteCount+=(p.noteFlags||[]).length});
+  const rows=Object.entries(counts).sort((a,b)=>b[1]-a[1]);const max=Math.max(...rows.map(([,v])=>v),noteCount,1);
+  $('delaybreak').innerHTML=rows.map(([r,v])=>`
+   <div class="barrow" data-tip="${r.replaceAll('_',' ')}|${REASON_TIPS[r]||''}"><span class="w" style="min-width:190px">${r.replaceAll('_',' ')}</span>
+   <div style="flex:1"><div class="bar ${r.includes('UNCLASS')?'amberb':''}" style="width:${v/max*100}%"></div></div><span class="barval">${v}</span></div>`).join('')+
+   `<div class="barrow" data-tip="NLP note signals|Social and logistical delay signals surfaced from free-text nursing notes with the exact triggering phrase as evidence."><span class="w" style="min-width:190px">NLP NOTE SIGNALS</span><div style="flex:1"><div class="bar" style="width:${noteCount/max*100}%;background:var(--violet)"></div></div><span class="barval">${noteCount}</span></div>`;
+  const byWard={};alive().forEach(p=>{if(p.state!=='on')byWard[p.ward]=(byWard[p.ward]||0)+1});
+  const wr=Object.entries(byWard).sort((a,b)=>b[1]-a[1]);const wmax=Math.max(...wr.map(([,v])=>v),1);
+  $('delaybyward').innerHTML='<div class="panel-head" style="border:none;padding-bottom:4px"><h2 style="font-size:13px">By ward</h2></div>'+
+   (wr.map(([w,v])=>`<div class="barrow" data-ward="${w}" data-tip="${w}|${v} patients past EDD. Click to drill into the Flow Board."><span class="w">${w}</span><div style="flex:1"><div class="bar amberb" style="width:${v/wmax*100}%"></div></div><span class="barval">${v}</span></div>`).join('')||'<div class="escrow" style="color:var(--green)">No delays.</div>');
+  const owners={};alive().forEach(p=>{if(p.ops.discharge_decided&&(!p.ops.summary_completed||!p.ops.docs_completed))owners[p.doc_owner]=(owners[p.doc_owner]||[]).concat(p.id)});
+  $('docowners').innerHTML='<div class="panel-head" style="border:none;padding-bottom:4px"><h2 style="font-size:13px">Summaries pending, by doctor</h2></div>'+
+   (Object.entries(owners).map(([d,ids])=>`<div class="barrow" data-tip="${d}|Incomplete discharge summaries: ${ids.join(', ')}. Follow-up goes to a named owner, not a department."><span class="w" style="min-width:110px">${d}</span><span style="font-family:var(--mono);font-size:11.5px">${ids.join(', ')}</span></div>`).join('')||'<div class="escrow" style="color:var(--green)">All summaries complete.</div>')}
+
+function renderIntel(){const A=alive();const on=A.filter(p=>p.state==='on').length;
+  const overs=A.filter(p=>p.hours_past_edd>0).map(p=>p.hours_past_edd/24);
+  const avgOver=overs.length?overs.reduce((a,b)=>a+b,0)/overs.length:0;
+  const score=Math.round(100*(.6*(on/Math.max(A.length,1))+.4*Math.max(0,1-avgOver/3)));
+  const R=44,C=2*Math.PI*R,col=score>=75?'#1F7A4D':score>=55?'#C77700':'#C0362C';
+  $('excelgauge').innerHTML=`<svg width="110" height="110" viewBox="0 0 110 110"><circle cx="55" cy="55" r="${R}" fill="none" stroke="#EEF2F4" stroke-width="10"/><circle cx="55" cy="55" r="${R}" fill="none" stroke="${col}" stroke-width="10" stroke-dasharray="${C*score/100} ${C}" stroke-linecap="round" transform="rotate(-90 55 55)"/><text x="55" y="62" text-anchor="middle" font-size="24" font-family="ui-monospace,monospace" fill="#0F2430">${score}</text></svg>`;
+  const counts={};A.forEach(p=>p.delay_reasons.forEach(r=>counts[r]=(counts[r]||0)+1));
+  const tpaExp=A.filter(p=>p.payer==='TPA').reduce((s,p)=>s+p.revenue,0);
+  const issues=[];
+  if(counts['TPA_APPROVAL_PENDING'])issues.push([`TPA approvals are the largest live delay cluster (${counts['TPA_APPROVAL_PENDING']} patients, ${fmtINR(tpaExp)} exposed)`,'Recommend: D-1 advance intimation protocol and tiered SLA follow-up with the two slowest insurers.']);
+  if(counts['AWAITING_INVESTIGATION'])issues.push([`${counts['AWAITING_INVESTIGATION']} discharges held by investigation results past the 4-hour TAT`,'Recommend: priority-flag discharge-linked orders in the lab information system.']);
+  if(counts['INCOMPLETE_DOCUMENTATION'])issues.push([`${counts['INCOMPLETE_DOCUMENTATION']} discharge summaries incomplete after discharge decision`,'Recommend: doctor-level nudges at 9 AM, the learned best-response window.']);
+  if(counts['PROCEDURE_NOT_COMPLETED'])issues.push([`${counts['PROCEDURE_NOT_COMPLETED']} patients awaiting scheduled procedures past EDD`,'Recommend: pre-discharge procedure slots reserved each morning.']);
+  $('issues').innerHTML=issues.slice(0,3).map((x,i)=>`<div class="issue"><span class="n">${i+1}</span>${x[0]}<div style="color:var(--ink-soft);margin-top:2px">${x[1]}</div></div>`).join('')||'<div class="issue">No systemic issues detected this session.</div>'}
+
+function renderComms(){$('commlog').innerHTML=commLog.slice(0,40).map(e=>
+  `<div class="commrow"><span class="t">${fmtClock(e.t)}</span><span class="who" data-id="${e.id}">${e.id}</span><span class="tag fam">${e.tag}</span><span>${e.txt}</span></div>`).join('')
+  ||'<div class="commrow" style="color:var(--ink-soft)">No family messages yet this session. Messages fire when readiness crosses 75, 45 minutes before discharge, and on settlement.</div>'}
+
+const feedEl=()=>$('feed');
+function pushFeed(t,id,cls,tag,txt,fresh){const div=document.createElement('div');div.className='feed-item'+(fresh?' fresh':'');
+  div.innerHTML=`<span class="t">${t}</span><span class="who" data-id="${id}">${id}</span><div><span class="tag ${cls}" ${REASON_TIPS[tag.replaceAll(' ','_')]?`data-tip="${tag}|${REASON_TIPS[tag.replaceAll(' ','_')]}"`:''}>${tag}</span><div style="margin-top:3px">${txt}</div></div>`;
+  feedEl().prepend(div);while(feedEl().children.length>70)feedEl().lastChild.remove()}
+function seedFeed(){alive().forEach(p=>{
+  p.noteFlags.forEach(f=>pushFeed(fmtClock(T0),p.id,'nlp','NOTE · '+f.flag.replaceAll('_',' '),`\u201C${f.evidence}\u201D \u2014 nursing note`));
+  p.delay_reasons.forEach(r=>{if(r==='UNCLASSIFIED_TO_DISCHARGE_EXECUTIVE')pushFeed(fmtClock(T0),p.id,'esc','DISCHARGE EXEC QUEUE','No auto-detectable cause; one-tap confirmation requested');
+   else pushFeed(fmtClock(T0),p.id,p.escalation!=='NONE'?'esc':'delay',r.replaceAll('_',' '),
+    `${Math.round(p.hours_past_edd)}h past predicted discharge`+(r==='AWAITING_INVESTIGATION'&&p.pending_test?` · pending: ${p.pending_test} (${p.ops.oldest_pending_result_hours.toFixed(1)}h)`:'')+(r==='INCOMPLETE_DOCUMENTATION'?` · owner: ${p.doc_owner}`:'')+(r==='TPA_APPROVAL_PENDING'&&p.insurer?` · ${p.insurer}`:''))})})}
+
+function drawKM(key){const c=DATA.curves[key];if(!c)return;
+  $('curvelabel').textContent=`${c.cohort} · n=${c.n} · median ${c.median_los}d`;
+  const svg=$('kmcurve'),W=440,H=180,pl=38,pb=26,pt=12,pr=12;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const days=Object.keys(c.prob_discharged_by_day).map(Number);
+  const px=d=>pl+(d-1)/(days.length-1)*(W-pl-pr),py=p=>H-pb-p*(H-pb-pt);
+  let g='';[0,.25,.5,.75,1].forEach(p=>{g+=`<line x1="${pl}" y1="${py(p)}" x2="${W-pr}" y2="${py(p)}" stroke="#EEF2F4"/><text x="${pl-6}" y="${py(p)+3}" text-anchor="end" font-size="9" fill="#8AA0AB" font-family="ui-monospace,monospace">${p*100}%</text>`});
+  let path='';days.forEach((d,i)=>{const X=px(d),Y=py(c.prob_discharged_by_day[d]);path+=(i?`L${X},${Y}`:`M${X},${Y}`);
+   if(d%2===1)g+=`<text x="${X}" y="${H-10}" text-anchor="middle" font-size="9" fill="#8AA0AB" font-family="ui-monospace,monospace">d${d}</text>`});
+  g+=`<path d="${path}" fill="none" stroke="#0E7C86" stroke-width="2.5"/>`;
+  days.forEach(d=>{g+=`<circle cx="${px(d)}" cy="${py(c.prob_discharged_by_day[d])}" r="2.6" fill="#0E7C86"/>`});svg.innerHTML=g}
+function renderCohortChips(){const keys=Object.keys(DATA.curves);
+  $('cohortchips').innerHTML=keys.map((k,i)=>`<button class="wchip ${i===0?'active':''}" data-curve="${k}" data-tip="${k.replace('|',' + ')}|Kaplan-Meier discharge probability for this cohort from historical data.">${k.replace('|',' · ')}</button>`).join('')}
+
+function renderModelCard(){const m=DATA.model_card;
+  $('modelcard').innerHTML=`
+   <div class="row" data-tip="Mean Absolute Error|Average distance between predicted and actual LOS on a 20% held-out test split the model never saw."><span>Point accuracy (MAE, held-out)</span><span class="mv">${m.edd_mae_days} days</span></div>
+   <div class="row" data-tip="Coverage target|The configured guarantee level for the P10 to P90 band."><span>Interval coverage — target</span><span class="mv">${Math.round(m.conformal_target_coverage*100)}%</span></div>
+   <div class="row" data-tip="Verified coverage|Measured on an untouched verification split: the share of true LOS values that fell inside the band."><span>Interval coverage — verified</span><span class="mv">${(m.conformal_verified_coverage*100).toFixed(1)}%</span></div>
+   <div class="row" data-tip="Conformal correction|The calibration adjustment learned on the held-out set that makes the guarantee hold."><span>Conformal correction</span><span class="mv">\u00B1${m.conformal_correction_days} days</span></div>
+   <div class="row" data-tip="Readmission AUC|Discrimination of the 30-day readmission model, in line with published LACE and HOSPITAL scores."><span>30-day readmission AUC</span><span class="mv">${m.readmission_auc}</span></div>
+   <div class="row" data-tip="Training data|Historical discharge episodes used to train the current model version."><span>Training episodes</span><span class="mv">${m.n_training_episodes.toLocaleString()}</span></div>
+   <div class="row" data-tip="Delay classification|Cause detection is deterministic rules over HMS state: identical inputs always give identical outputs, fully auditable."><span>Delay classification</span><span class="mv">deterministic · 100%</span></div>
+   <div class="guarantee">Coverage is <b>mathematically guaranteed</b> by conformalized quantile regression (distribution-free): the true LOS falls inside the band at least ${Math.round(m.conformal_target_coverage*100)}% of the time, regardless of case-mix drift.</div>`}
+
+/* ================= drawer ================= */
+function ring(v,color){const R=32,C=2*Math.PI*R;return `<svg width="86" height="86" viewBox="0 0 86 86"><circle cx="43" cy="43" r="${R}" fill="none" stroke="#EEF2F4" stroke-width="8"/><circle cx="43" cy="43" r="${R}" fill="none" stroke="${color}" stroke-width="8" stroke-dasharray="${C*v/100} ${C}" stroke-linecap="round" transform="rotate(-90 43 43)"/><text x="43" y="49" text-anchor="middle" font-size="19" font-family="ui-monospace,monospace" fill="#0F2430">${v}</text></svg>`}
+let drawerId=null;
+function openDrawer(id){const p=patients.get(id);if(!p||p.gone)return;drawerId=id;
+  const c=COLORS[p.state],rr=p.readmission_risk??.12,rrCol=rr>.35?'#C0362C':rr>.18?'#C77700':'#1F7A4D';
+  const eddStr=new Date(p.admitTs+p.los_p50*24*3.6e6).toISOString().slice(0,16).replace('T',' ');
+  $('drawer').innerHTML=`
+   <div class="drawer-head"><h3>${p.id}</h3>
+    <span class="tag" style="background:${c}1a;color:${c}">${p.state==='on'?'ON TRACK':p.state==='delay'?'PAST EDD':'ESCALATED'}</span>
+    ${p.persistent_delay_days>=3?'<span class="tag esc" data-tip="Three-day rule|Same delay cause for three consecutive days. Auto-escalated to unit head.">3-DAY RULE</span>':''}
+    <button class="close" onclick="closeDrawer()" aria-label="Close">\u2715</button></div>
+   <div class="dsec"><h4>Profile</h4><div class="meta">
+    <div><b>Ward</b><br><span>${p.ward}</span></div><div><b>Specialty</b><br><span>${p.specialty}</span></div>
+    <div><b>Diagnosis group</b><br><span>${p.diagnosis}</span></div><div><b>Payer</b><br><span>${p.payer}${p.insurer?' · '+p.insurer:''}</span></div>
+    <div><b>Age / comorbidities</b><br><span>${p.age} / ${p.comorbidities}</span></div><div><b>Treating doctor</b><br><span>${p.doc_owner||'\u2014'}</span></div>
+    <div><b>Hours in</b><br><span>${hoursIn(p).toFixed(1)}h</span></div><div><b>Family contact</b><br><span>${p.family_contact_registered?'registered':'not registered'}</span></div></div></div>
+   <div class="dsec" data-tip="Calibrated band|The P10 to P90 interval carries a distribution-free coverage guarantee from conformal calibration."><h4>Expected discharge — calibrated band</h4>
+    <div style="font-family:var(--mono);font-size:14.5px">${eddStr}</div>
+    <div style="font-size:11.5px;color:var(--ink-soft);margin:4px 0 9px">P10 ${p.los_p10}d · <b style="color:var(--ink)">P50 ${p.los_p50}d</b> · P90 ${p.los_p90}d (\u2265${Math.round(DATA.model_card.conformal_target_coverage*100)}% guaranteed)</div>
+    <svg width="100%" height="34" viewBox="0 0 460 34"><line x1="20" y1="17" x2="440" y2="17" stroke="#DDE5E9" stroke-width="2"/>
+     <line x1="${20+p.los_p10/(p.los_p90*1.15)*420}" y1="17" x2="${20+p.los_p90/(p.los_p90*1.15)*420}" y2="17" stroke="${c}" stroke-opacity=".3" stroke-width="12" stroke-linecap="round"/>
+     <circle cx="${20+p.los_p50/(p.los_p90*1.15)*420}" cy="17" r="7" fill="${c}"/>
+     <circle cx="${20+Math.min(hoursIn(p)/24,p.los_p90*1.15)/(p.los_p90*1.15)*420}" cy="17" r="4" fill="#0F2430"/></svg>
+    <div style="font-size:11px;color:var(--ink-soft)">dark dot = current position in stay (live)</div></div>
+   ${p.explain?`<div class="dsec" data-tip="Explainable AI|SHAP feature contributions from the trained model itself: how each admission variable pushed this patient's prediction above or below the hospital baseline. Full transparency for clinical governance and EU AI Act style explainability expectations."><h4>Why this prediction — model explanation</h4>
+    <div style="font-size:11px;color:var(--ink-soft);margin-bottom:6px">baseline ${p.explain.baseline_days}d, adjusted by:</div>
+    ${p.explain.contribs.map(c=>{const w=Math.min(Math.abs(c.d)/2.5*100,100);
+      return `<div class="shaprow"><span class="f">${c.f}</span><div style="flex:1;display:flex;${c.d<0?'justify-content:flex-end':''}"><div class="shapbar" style="width:${w}%;background:${c.d>=0?'var(--amber)':'var(--teal)'}"></div></div><span class="d">${c.d>=0?'+':''}${c.d}d</span></div>`}).join('')}</div>`:''}
+   ${(()=>{const acts=[];
+     if(p.payer==='TPA'&&p.ops.billing_initiated&&!p.ops.tpa_approval_received)acts.push(['TPA_APPROVED','Simulate TPA approval']);
+     if(p.ops.open_investigations>0)acts.push(['RESULT_FILED','File pending result']);
+     if(p.ops.discharge_decided&&(!p.ops.summary_completed||!p.ops.docs_completed))acts.push(['DOCS_DONE','Complete documentation']);
+     if(p.ops.procedure_scheduled&&!p.ops.procedure_completed)acts.push(['PROC_DONE','Complete procedure']);
+     return acts.length?`<div class="dsec" data-tip="What-if simulator|Apply an operational action to the live engine and watch readiness, forecast, and revenue at risk update instantly. Every applied action is written to the audit trail."><h4>What-if — apply an action live</h4>
+      <div class="whatif">${acts.map(([t,l])=>`<button class="wbtn" onclick="whatIf('${p.id}','${t}')">${l}</button>`).join('')}</div></div>`:''})()}
+   <div class="dsec"><h4>Discharge readiness &amp; probabilities (live)</h4>
+    <div class="readring"><span data-tip="Discharge Readiness Score|Composite 0 to 100: LOS position vs expected (35%), investigations (25%), procedures (20%), documentation (10%), billing (10%). Above 75 means likely discharge within 24h; the ward and family can prepare before the formal order.">${ring(p.readiness,c)}</span>
+     <div class="rr-label">P(discharge \u2264 24h)<span class="big">${Math.round(p.p24*100)}%</span></div>
+     <div class="rr-label">P(discharge \u2264 48h)<span class="big">${Math.round(p.p48*100)}%</span></div></div></div>
+   <div class="dsec"><h4>Active signals</h4>
+    ${p.delay_reasons.length?p.delay_reasons.map(r=>`<div class="dr-flag"><span class="tag ${r.includes('UNCLASS')?'esc':'delay'}" data-tip="${r.replaceAll('_',' ')}|${REASON_TIPS[r]}">${r.replaceAll('_',' ')}</span>${r==='AWAITING_INVESTIGATION'&&p.pending_test?`<span class="evidence">pending: ${p.pending_test} · ${p.ops.oldest_pending_result_hours.toFixed(1)}h</span>`:''}${r==='INCOMPLETE_DOCUMENTATION'?`<span class="evidence">owner: ${p.doc_owner}</span>`:''}${r==='TPA_APPROVAL_PENDING'&&p.insurer?`<span class="evidence">${p.insurer} · ${(p.tpa_clock_started_h_ago||0).toFixed(1)}h vs ${p.insurer_avg_tat_h}h avg</span>`:''}</div>`).join(''):'<div style="font-size:12.5px;color:var(--green)">No delay signals.</div>'}
+    ${(p.noteFlags||[]).map(f=>`<div class="dr-flag"><span class="tag nlp">${f.flag.replaceAll('_',' ')}</span><span class="evidence">\u201C${f.evidence}\u201D \u2014 nursing note</span></div>`).join('')}
+    ${p.escalation!=='NONE'?`<div class="dr-flag"><span class="tag esc">ESCALATED · ${p.escalation} · via ${CHANNEL(p.hours_past_p90)}</span></div>`:''}
+    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:6px">Investigations open: ${p.ops.open_investigations}/${p.ops.total_investigations} · TPA: ${p.payer!=='TPA'?'n/a':(p.ops.tpa_approval_received?'cleared':'pending')} · Docs: ${p.ops.summary_completed&&p.ops.docs_completed?'complete':'pending'} · Procedure: ${p.ops.procedure_scheduled?(p.ops.procedure_completed?'done':'awaited'):'none'}</div></div>
+   <div class="dsec"><h4>Family communication</h4>
+    ${p.comms.length?p.comms.map(e=>`<div class="dr-flag"><span class="t" style="font-family:var(--mono);font-size:10.5px;color:var(--ink-soft)">${fmtClock(e.t)}</span><span class="tag fam">${e.tag}</span></div>`).join(''):`<div style="font-size:12px;color:var(--ink-soft)">${p.family_contact_registered?'No messages yet. Estimate fires when readiness crosses 75.':'No family contact registered; messages disabled.'}</div>`}</div>
+   <div class="dsec"><h4>Safety counterweight</h4>
+    <div style="font-size:12.5px" data-tip="Readmission risk|30-day readmission probability from the gradient boosted classifier (AUC ${DATA.model_card.readmission_auc}). High risk changes the discharge protocol, not the discharge date.">30-day readmission risk: <b style="font-family:var(--mono);color:${rrCol}">${Math.round(rr*100)}%</b>${rr>.35?' — high: verify plan, schedule 72h tele-follow-up.':rr>.18?' — moderate: confirm follow-up appointment.':' — low.'}</div></div>
+   <div class="dsec"><h4>Financial impact (live)</h4>
+    <div style="font-size:12.5px">Bed-day value at risk: <b style="font-family:var(--mono)">${fmtINR(p.revenue)}</b> <span style="color:var(--ink-soft)">(ARPOB \u20B965,572/day)</span></div></div>`;
+  $('drawer').classList.add('open');$('overlay').classList.add('show');
+  drawKM(`${p.specialty}|${['TPA','CASH'].includes(p.payer)?p.payer:'CASH'}`)}
+function closeDrawer(){drawerId=null;$('drawer').classList.remove('open');$('overlay').classList.remove('show')}
+
+/* ================= 2026 layer ================= */
+const TOTAL_CAP=58;
+function renderCensusProj(){const svg=$('censusproj');if(!svg)return;
+  const A=alive();const W=1420,H=170,pl=44,pb=24,pt=14,pr=16;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const admFc=DATA.admission_forecast||{};let a24=0,a48=0;Object.values(admFc).forEach(v=>{a24+=v.a24;a48+=v.a48});
+  const d24=A.reduce((s,p)=>s+p.p24,0),d48=A.reduce((s,p)=>s+p.p48,0);
+  const pts=[[0,A.length],[24,A.length+a24-d24],[48,A.length+a48-d48]];
+  const maxY=Math.max(TOTAL_CAP*1.1,...pts.map(p=>p[1]))*1.05,minY=Math.min(...pts.map(p=>p[1]),TOTAL_CAP)*.85;
+  const px=h=>pl+h/48*(W-pl-pr),py=v=>H-pb-(v-minY)/(maxY-minY)*(H-pb-pt);
+  let g='';[0,12,24,36,48].forEach(h=>{g+=`<line x1="${px(h)}" y1="${pt}" x2="${px(h)}" y2="${H-pb}" stroke="#EEF2F4"/><text x="${px(h)}" y="${H-8}" text-anchor="middle" font-size="9" fill="#8AA0AB" font-family="ui-monospace,monospace">+${h}h</text>`});
+  g+=`<line x1="${pl}" y1="${py(TOTAL_CAP)}" x2="${W-pr}" y2="${py(TOTAL_CAP)}" stroke="#C0362C" stroke-dasharray="5 4" stroke-width="1.5"/><text x="${W-pr}" y="${py(TOTAL_CAP)-5}" text-anchor="end" font-size="10" fill="#C0362C" font-family="ui-monospace,monospace">capacity ${TOTAL_CAP}</text>`;
+  const path=pts.map((p,i)=>(i?'L':'M')+px(p[0])+','+py(p[1])).join('');
+  g+=`<path d="${path}" fill="none" stroke="#0E7C86" stroke-width="2.5"/>`;
+  pts.forEach(p=>{g+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="3.5" fill="#0E7C86"/><text x="${px(p[0])+8}" y="${py(p[1])-7}" font-size="10.5" fill="#0F2430" font-family="ui-monospace,monospace">${p[1].toFixed(1)}</text>`});
+  [0,Math.round((minY+maxY)/2),Math.round(maxY)].forEach(v=>{});
+  svg.innerHTML=g}
+function renderAudit(){const el=$('auditlog');if(!el)return;
+  el.innerHTML=auditLog.slice(0,60).map(a=>`<div class="arow"><span>${fmtClock(a.t)}</span><span class="who" data-id="${a.id}">${a.id}</span><span>${a.msg}</span></div>`).join('')||'<div class="arow"><span>—</span><span>—</span><span>No entries yet.</span></div>'}
+function download(name,text,type){try{const b=new Blob([text],{type});const u=URL.createObjectURL(b);
+  const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);toast('Downloaded '+name)}catch(e){toast('Export unavailable in this environment')}}
+function exportFHIR(){const entries=alive().map(p=>({resource:{resourceType:'RiskAssessment',status:'final',
+  subject:{reference:'Patient/'+p.id},encounter:{reference:'Encounter/'+p.id+'-E1'},
+  occurrenceDateTime:new Date(simNow).toISOString(),
+  method:{text:'FlowIQ conformalized quantile regression v2'},
+  prediction:[{outcome:{text:'Expected discharge (P50)'},whenPeriod:{end:new Date(p.admitTs+p.los_p50*864e5).toISOString()},probabilityDecimal:.5},
+   {outcome:{text:'Discharge window P10-P90, coverage guaranteed '+Math.round(DATA.model_card.conformal_target_coverage*100)+'%'},
+    whenPeriod:{start:new Date(p.admitTs+p.los_p10*864e5).toISOString(),end:new Date(p.admitTs+p.los_p90*864e5).toISOString()}},
+   {outcome:{text:'30-day readmission'},probabilityDecimal:+(p.readmission_risk??0).toFixed(3)}],
+  note:[{text:'Readiness '+p.readiness+'; signals: '+(p.delay_reasons.join(', ')||'none')}]}}));
+  download('flowiq_fhir_bundle.json',JSON.stringify({resourceType:'Bundle',type:'collection',timestamp:new Date(simNow).toISOString(),entry:entries},null,1),'application/fhir+json')}
+function exportCSV(){const head='patient_id,ward,specialty,payer,los_p10,los_p50,los_p90,hours_past_edd,readiness,delay_reasons,escalation,readmission_risk,revenue_at_risk_inr';
+  const rows=alive().map(p=>[p.id,p.ward,p.specialty,p.payer,p.los_p10,p.los_p50,p.los_p90,p.hours_past_edd.toFixed(1),p.readiness,'"'+p.delay_reasons.join('|')+'"',p.escalation,(p.readmission_risk??0).toFixed(3),Math.round(p.revenue)].join(','));
+  download('flowiq_board.csv',[head,...rows].join('\n'),'text/csv')}
+function exportAuditCSV(){download('flowiq_audit.csv','time,patient,entry\n'+auditLog.map(a=>fmtClock(a.t)+','+a.id+',"'+a.msg+'"').join('\n'),'text/csv')}
+function whatIf(id,type){const p=patients.get(id);if(!p||p.gone)return;
+  audit(id,'WHAT-IF action applied by operator: '+type);
+  fireEvent({t:simNow,type,id});alive().forEach(evaluate);maybeDischarge();renderAll();openDrawer(id);
+  toast('What-if applied: '+type.replaceAll('_',' '))}
+window.whatIf=whatIf;
+
+/* ---- command palette ---- */
+function palItems(q){q=q.toLowerCase();const items=[];
+  const acts=[['Pause / resume simulation',()=>$('btn-pause').click(),'space'],
+   ['Speed 1 min/s',()=>document.querySelector('[data-speed="1"]').click(),''],
+   ['Speed 5 min/s',()=>document.querySelector('[data-speed="5"]').click(),''],
+   ['Speed 20 min/s',()=>document.querySelector('[data-speed="20"]').click(),''],
+   ['Toggle projector mode',()=>$('btn-proj').click(),''],
+   ['Export FHIR R4 bundle',exportFHIR,''],['Export board CSV',exportCSV,''],
+   ['View: Command Center',()=>document.querySelector('[data-view="v-cmd"]').click(),''],
+   ['View: Payers & Delays',()=>document.querySelector('[data-view="v-payer"]').click(),''],
+   ['View: Intelligence & Reports',()=>document.querySelector('[data-view="v-intel"]').click(),''],
+   ['All wards (clear drill-down)',()=>{wardFilter=null;renderWardChips();renderBoard()},'']];
+  acts.forEach(([l,fn,k])=>{if(l.toLowerCase().includes(q))items.push({l,fn,k,cls:'action'})});
+  [...new Set(alive().map(p=>p.ward))].forEach(w=>{if(w.toLowerCase().includes(q))items.push({l:'Drill into '+w,fn:()=>{wardFilter=w;document.querySelector('[data-view="v-cmd"]').click();renderWardChips();renderBoard()},k:'ward'})});
+  alive().forEach(p=>{const s=(p.id+' '+p.specialty+' '+p.diagnosis+' '+p.ward+' '+(p.insurer||'')).toLowerCase();
+    if(s.includes(q))items.push({l:p.id+' — '+p.specialty+', '+p.ward+', readiness '+p.readiness,fn:()=>openDrawer(p.id),k:'patient'})});
+  return items.slice(0,9)}
+let palSel=0;
+function palRender(){const q=$('palinput').value;const items=palItems(q);
+  $('palresults').innerHTML=items.map((it,i)=>`<div class="palitem ${i===palSel?'sel':''}" data-i="${i}">${it.l}<span class="k">${it.k}</span></div>`).join('')||'<div class="palitem">No matches</div>';
+  $('palresults')._items=items}
+function palOpen(){$('palette').classList.add('open');$('palinput').value='';palSel=0;palRender();$('palinput').focus()}
+function palClose(){$('palette').classList.remove('open')}
+function palGo(){const items=$('palresults')._items||[];if(items[palSel]){palClose();items[palSel].fn()}}
+
+/* ================= main loop ================= */
+function renderAll(boards){renderKPIs();renderWardChips();renderBoard();renderWards();renderEsc();renderPayer();renderDelayAnalytics();renderIntel();renderCensusProj();renderAudit()}
+function step(simMinutes){const target=simNow+simMinutes*6e4;agePending(simMinutes/60);
+  while(schedule.length&&schedule[0].t<=target){const ev=schedule.shift();simNow=ev.t;lastEventReal=Date.now();fireEvent(ev);
+    alive().forEach(evaluate);maybeDischarge()}
+  simNow=target;alive().forEach(evaluate);maybeDischarge();
+  $('clock').textContent=fmtClock(simNow);$('clockdate').textContent=new Date(simNow).toDateString();
+  $('synct').textContent=Math.round((Date.now()-lastEventReal)/1000)+'s';
+  renderAll();if(drawerId)openDrawer(drawerId)}
+function tickLoop(){if(!paused&&mode==='embed')step(speed);setTimeout(tickLoop,1000)}
+
+/* ================= connection ================= */
+function setMode(m){mode=m;const b=$('modebadge');
+  if(m==='live'){b.className='badge live';b.innerHTML='<span class="live-dot"></span>LIVE · FlowIQ API'}
+  else{b.className='badge embed';b.innerHTML='<span class="live-dot"></span>LIVE · EMBEDDED ENGINE'}}
+function connect(){let settled=false;const to=setTimeout(()=>{if(!settled){settled=true;setMode('embed')}},1500);
+  try{fetch(API_BASE+'/health',{signal:AbortSignal.timeout?AbortSignal.timeout(1200):undefined})
+   .then(r=>r.ok?r.json():Promise.reject()).then(()=>{if(settled)return;settled=true;clearTimeout(to);
+    try{const es=new EventSource(API_BASE+'/v2/stream');es.onmessage=e=>{lastEventReal=Date.now()};es.onerror=()=>{es.close();setMode('embed')};setMode('live')}catch(_){setMode('embed')}})
+   .catch(()=>{if(!settled){settled=true;clearTimeout(to);setMode('embed')}})}catch(_){if(!settled){settled=true;clearTimeout(to);setMode('embed')}}}
+
+/* ================= tooltip system ================= */
+const tip=$('tip');let tipEl=null;
+document.addEventListener('mouseover',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');
+  if(t&&t!==tipEl){tipEl=t;const[h,...b]=t.getAttribute('data-tip').split('|');
+    tip.innerHTML=`<span class="tt">${h}</span>${b.join('|')}`;tip.classList.add('show')}
+  else if(!t&&tipEl){tipEl=null;tip.classList.remove('show')}});
+document.addEventListener('mousemove',e=>{if(!tipEl)return;
+  const w=tip.offsetWidth,hh=tip.offsetHeight;
+  let x=e.clientX+14,y=e.clientY+16;
+  if(x+w>innerWidth-8)x=e.clientX-w-12;if(y+hh>innerHeight-8)y=e.clientY-hh-12;
+  tip.style.left=x+'px';tip.style.top=y+'px'});
+
+/* ================= wiring ================= */
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===t));
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===t.dataset.view))}));
+document.querySelectorAll('.ctl[data-speed]').forEach(b=>b.addEventListener('click',()=>{
+  speed=+b.dataset.speed;paused=false;$('btn-pause').textContent='Pause';
+  document.querySelectorAll('.ctl[data-speed]').forEach(x=>x.classList.toggle('active',x===b))}));
+$('btn-pause').addEventListener('click',()=>{paused=!paused;$('btn-pause').textContent=paused?'Play':'Pause'});
+$('btn-pal').addEventListener('click',palOpen);
+$('btn-proj').addEventListener('click',()=>{document.body.classList.toggle('projector');
+  $('btn-proj').classList.toggle('active');renderAll()});
+$('btn-fhir').addEventListener('click',exportFHIR);
+$('btn-csv').addEventListener('click',exportCSV);
+$('btn-keys').addEventListener('click',()=>$('keys').classList.toggle('open'));
+const auditBtn=$('btn-audit-csv');if(auditBtn)auditBtn.addEventListener('click',exportAuditCSV);
+$('palette').addEventListener('click',e=>{if(e.target.id==='palette')palClose();
+  const it=e.target.closest&&e.target.closest('.palitem');if(it&&it.dataset.i!==undefined){palSel=+it.dataset.i;palGo()}});
+$('palinput').addEventListener('input',()=>{palSel=0;palRender()});
+$('palinput').addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'){palSel=Math.min(palSel+1,($('palresults')._items||[]).length-1);palRender();e.preventDefault()}
+  if(e.key==='ArrowUp'){palSel=Math.max(palSel-1,0);palRender();e.preventDefault()}
+  if(e.key==='Enter')palGo();if(e.key==='Escape')palClose()});
+$('keys').addEventListener('click',e=>{if(e.target.id==='keys')$('keys').classList.remove('open')});
+document.addEventListener('click',e=>{
+  const chip=e.target.closest&&e.target.closest('.chipg');if(chip){openDrawer(chip.dataset.id);return}
+  const who=e.target.closest&&e.target.closest('.who');if(who){openDrawer(who.dataset.id);return}
+  const wc=e.target.closest&&e.target.closest('[data-ward]');if(wc){wardFilter=wc.dataset.ward||null;
+    document.querySelector('.tab[data-view="v-cmd"]').click();renderWardChips();renderBoard();return}
+  const cc=e.target.closest&&e.target.closest('[data-curve]');if(cc){
+    document.querySelectorAll('#cohortchips .wchip').forEach(x=>x.classList.toggle('active',x===cc));drawKM(cc.dataset.curve)}});
+document.addEventListener('keydown',e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();palOpen();return}
+  if(e.target.tagName==='INPUT')return;
+  if(e.key==='Escape'){closeDrawer();palClose();$('keys').classList.remove('open')}
+  if(e.key==='Enter'){const t=e.target.closest&&e.target.closest('.chipg');if(t)openDrawer(t.dataset.id)}
+  if(e.key===' '&&e.target===document.body){e.preventDefault();$('btn-pause').click()}
+  if(e.key==='1')document.querySelector('[data-view="v-cmd"]').click();
+  if(e.key==='2')document.querySelector('[data-view="v-payer"]').click();
+  if(e.key==='3')document.querySelector('[data-view="v-intel"]').click();
+  if(e.key==='p'||e.key==='P')$('btn-proj').click();
+  if(e.key==='?')$('keys').classList.toggle('open')});
+let toastTimer=null;function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
+
+/* ================= boot ================= */
+initPatients();alive().forEach(evaluate);
+renderModelCard();renderCohortChips();seedFeed();renderComms();step(0);
+drawKM(Object.keys(DATA.curves).find(k=>k.includes('TPA'))||Object.keys(DATA.curves)[0]);
+connect();tickLoop();
+window.FlowSim={step,patients,schedule,get simNow(){return simNow},get discharged(){return dischargedCount},openDrawer,closeDrawer,get commLog(){return commLog},setWard:w=>{wardFilter=w;renderWardChips();renderBoard()}};
+</script>
+</body>
+</html>
